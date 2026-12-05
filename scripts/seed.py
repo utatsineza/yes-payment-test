@@ -13,10 +13,15 @@ SPIKE_DAY_OFFSET = 9  # day index with a mobile-money failure spike
 
 def seed(n_days: int = 14, per_day: int = 25, seed_value: int = 42) -> int:
     rng = random.Random(seed_value)
+    done_rng = random.Random(seed_value + 1)  # separate stream, so completion times do not change the other data
+    conn = get_conn()
+    # Recreate the tables so an older database file with a different layout cannot cause errors.
+    conn.execute("DROP TABLE IF EXISTS webhook_events")
+    conn.execute("DROP TABLE IF EXISTS payments")
+    conn.commit()
+    conn.close()
     init_db()
     conn = get_conn()
-    conn.execute("DELETE FROM webhook_events")
-    conn.execute("DELETE FROM payments")
     start = datetime(2026, 11, 1, tzinfo=timezone.utc)
     count = 0
     for d in range(n_days):
@@ -32,11 +37,15 @@ def seed(n_days: int = 14, per_day: int = 25, seed_value: int = 42) -> int:
             if status == "succeeded" and rng.random() < 0.03:
                 status = "refunded"
             ts = start + timedelta(days=d, minutes=rng.randint(0, 1439))
+            # Completed payments finish a few minutes after creation; pending ones have no date yet.
+            completed = None if status == "pending" else \
+                (ts + timedelta(minutes=done_rng.randint(1, 30))).isoformat()
             conn.execute(
-                "INSERT INTO payments (id, amount_cents, currency, method, status, created_at) "
-                "VALUES (?, ?, 'XOF', ?, ?, ?)",
+                "INSERT INTO payments "
+                "(id, amount_minor, currency, method, status, created_at, completed_at) "
+                "VALUES (?, ?, 'XOF', ?, ?, ?, ?)",
                 (f"pay_{count + 1:04d}", rng.randint(5, 150) * 1000,
-                 method, status, ts.isoformat()),
+                 method, status, ts.isoformat(), completed),
             )
             count += 1
     conn.commit()

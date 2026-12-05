@@ -18,7 +18,7 @@ venv\Scripts\activate            # Windows PowerShell   (Mac/Linux: source venv/
 pip install -r requirements.txt
 python -m scripts.seed            # creates payments.db with mock data
 python -m scripts.report          # success rate by day
-python -m pytest -q               # 8 tests
+python -m pytest -q               # 9 tests
 uvicorn app.main:app --reload     # API docs at http://127.0.0.1:8000/docs
 python -m scripts.try_webhook     # with the API running: valid, duplicate and forged webhook
 ```
@@ -26,7 +26,9 @@ python -m scripts.try_webhook     # with the API running: valid, duplicate and f
 ## 1. Payment status endpoint
 
 `GET /payments/{payment_id}` returns the payment's status (`pending`, `succeeded`, `failed`,
-`refunded`) with amount, currency, method and creation time, or `404` if it does not exist.
+`refunded`) with amount, currency, method, creation time and completion time, or `404` if it does not exist.
+Amounts are stored in the currency's smallest unit (`amount_minor`). The mock currency is XOF,
+which has no decimals, so `67000` means 67,000 francs.
 The query is parameterised, so the id cannot be used for SQL injection.
 
 ## 2. Webhook validation and duplicate handling
@@ -50,7 +52,8 @@ The query is parameterised, so the id cannot be used for SQL injection.
 
 ## 3. Payment success rate by day
 
-`sql/success_rate_by_day.sql`. Success means a payment that reached `succeeded` (refunded
+`sql/success_rate_by_day.sql` (grouped by the day each payment was **created**; a second query,
+`sql/success_rate_by_completion_day.sql`, groups by the day it **completed**). Success means a payment that reached `succeeded` (refunded
 payments were successful first). Pending payments are excluded because they have no outcome yet.
 
 | day | succeeded | failed | success rate % |
@@ -97,7 +100,7 @@ never committed to the repository (the default in the code is for local sandbox 
   explained the concepts I did not know (HMAC signatures, webhooks, idempotency, SQL injection).
 - **What I checked myself:**
   - I set up the project on my own Windows machine and ran the data script, the SQL report and
-    the test suite (all 8 tests passed).
+    the test suite (all 9 tests passed).
   - I started the API and ran a webhook check myself. A correctly signed event was applied,
     the same event sent again was ignored, and an event with a wrong signature was rejected
     with a 401.
@@ -111,7 +114,13 @@ never committed to the repository (the default in the code is for local sandbox 
 
 ## Limitations and next steps
 
-SQLite is used for simplicity; production would use a server database with migrations.
-Next steps: signature timestamps to prevent replay of old events, rate limiting on the
-webhook, structured logging of rejected events, and reconciliation reports against provider
-statements.
+- **Synthetic data:** the insight in section 4 comes from generated data, so it shows the method
+  and not a real finding.
+- **Money:** amounts are stored in minor units (`amount_minor`). The mock currency is XOF with
+  no decimals; for other currencies the smallest unit differs (for example cents for USD).
+- **Dates:** the main report groups by creation day. `completed_at` is set when a webhook
+  changes the status, and a second query reports by completion day.
+- **Production gaps:** SQLite would become a server database with migrations. Further hardening
+  would add a timestamp to signatures so old events cannot be replayed, rate limiting on the
+  webhook, structured logging of rejected events, and reconciliation reports against provider
+  statements.

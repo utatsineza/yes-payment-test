@@ -18,7 +18,7 @@ def fresh_db(tmp_path, monkeypatch):
     init_db()
     conn = get_conn()
     conn.execute(
-        "INSERT INTO payments (id, amount_cents, currency, method, status, created_at) "
+        "INSERT INTO payments (id, amount_minor, currency, method, status, created_at) "
         "VALUES ('pay_1', 10000, 'XOF', 'card', 'pending', '2026-11-01T10:00:00+00:00')"
     )
     conn.commit()
@@ -50,6 +50,12 @@ def test_valid_webhook_updates_status():
     assert r.status_code == 200
     assert r.json()["result"] == "applied"
     assert status_of() == "succeeded"
+
+
+def test_completion_time_is_set_when_status_changes():
+    assert client.get("/payments/pay_1").json()["completed_at"] is None
+    send({"event_id": "evt_c", "payment_id": "pay_1", "type": "payment.succeeded"})
+    assert client.get("/payments/pay_1").json()["completed_at"] is not None
 
 
 def test_bad_signature_is_rejected_and_changes_nothing():
@@ -87,7 +93,8 @@ def test_success_rate_query_excludes_pending():
     rows = [("a", "succeeded"), ("b", "succeeded"), ("c", "failed"), ("d", "pending")]
     for pid, st in rows:
         conn.execute(
-            "INSERT INTO payments VALUES (?, 1000, 'XOF', 'card', ?, '2026-11-02T09:00:00+00:00')",
+            "INSERT INTO payments (id, amount_minor, currency, method, status, created_at) "
+            "VALUES (?, 1000, 'XOF', 'card', ?, '2026-11-02T09:00:00+00:00')",
             (pid, st),
         )
     conn.commit()

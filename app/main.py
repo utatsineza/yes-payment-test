@@ -41,7 +41,7 @@ def sign(raw_body: bytes) -> str:
 def get_payment_status(payment_id: str):
     conn = get_conn()
     row = conn.execute(
-        "SELECT id, status, amount_cents, currency, method, created_at "
+        "SELECT id, status, amount_minor, currency, method, created_at, completed_at "
         "FROM payments WHERE id = ?",  # parameterised query: no SQL injection
         (payment_id,),
     ).fetchone()
@@ -97,7 +97,8 @@ async def payment_webhook(request: Request):
             return {"result": "ignored_invalid_transition"}
 
         conn.execute(
-            "UPDATE payments SET status = ? WHERE id = ?", (new_status, payment_id)
+            "UPDATE payments SET status = ?, completed_at = ? WHERE id = ?",
+            (new_status, datetime.now(timezone.utc).isoformat(), payment_id),
         )
         conn.commit()  # event record and status change are saved together
         return {"result": "applied", "status": new_status}

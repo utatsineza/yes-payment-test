@@ -5,12 +5,15 @@ import sqlite3
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS payments (
     id           TEXT PRIMARY KEY,
-    amount_cents INTEGER NOT NULL,
+    -- Amount in the currency's smallest unit ("minor units"). XOF has no decimals,
+    -- so 67000 means 67,000 francs. For a currency like USD it would be cents.
+    amount_minor INTEGER NOT NULL,
     currency     TEXT    NOT NULL,
     method       TEXT    NOT NULL,            -- mobile_money | card
     status       TEXT    NOT NULL DEFAULT 'pending'
                  CHECK (status IN ('pending', 'succeeded', 'failed', 'refunded')),
-    created_at   TEXT    NOT NULL             -- ISO 8601, UTC
+    created_at   TEXT    NOT NULL,            -- ISO 8601, UTC: when the payment was created
+    completed_at TEXT                         -- when it reached its final status (NULL while pending)
 );
 
 -- One row per webhook event. The PRIMARY KEY on event_id is what makes
